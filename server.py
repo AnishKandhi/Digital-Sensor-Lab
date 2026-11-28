@@ -81,7 +81,9 @@ def extract_ast_features(waveform: np.ndarray, sr: int = 16000) -> np.ndarray:
         mel_spec = mel_spec[:max_length, :]
 
     mel_spec = (mel_spec - (-4.2677393)) / (4.5689974 * 2.0)
-    return mel_spec[np.newaxis, :, :].astype(np.float32)
+
+    # Transpose from (1024, 128) to (128, 1024) -> [1, 128, 1024]
+    return mel_spec.T[np.newaxis, :, :].astype(np.float32)
 
 class AudioPayload(BaseModel):
     pcm_16khz: List[float]
