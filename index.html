@@ -1,0 +1,779 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Acoustic Sensor Lab — Spoken Digits (0–9)</title>
+  <style>
+    :root {
+      --bg: #0f1117;
+      --panel: #181b23;
+      --border: #2a2f3d;
+      --accent: #38bdf8;
+      --accent-hover: #0284c7;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --green: #22c55e;
+    }
+    * { box-sizing: border-box; }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      margin: 0;
+      padding: 20px;
+    }
+    header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 12px;
+      margin-bottom: 20px;
+    }
+    header h1 { margin: 0; font-size: 1.4rem; }
+    header span { color: var(--muted); font-size: 0.9rem; }
+    .grid {
+      display: grid;
+      grid-template-columns: 320px 1fr 340px;
+      gap: 18px;
+    }
+    @media (max-width: 1100px) {
+      .grid { grid-template-columns: 1fr; }
+    }
+    .panel {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+    }
+    .panel-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    h2 {
+      font-size: 1rem;
+      margin: 0;
+      color: var(--accent);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+    }
+    .control-group { margin-bottom: 14px; }
+    label {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      margin-bottom: 5px;
+      color: var(--muted);
+    }
+    label strong { color: var(--text); }
+    input[type="range"], select, input[type="file"] {
+      width: 100%;
+      background: #0f1117;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 6px;
+    }
+    input[type="range"] { padding: 0; accent-color: var(--accent); }
+    .btn-row { display: flex; gap: 8px; margin-top: 12px; }
+    button {
+      flex: 1;
+      background: var(--accent);
+      color: #09111a;
+      font-weight: 600;
+      border: none;
+      padding: 10px;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: background 0.15s;
+    }
+    button:hover { background: var(--accent-hover); color: #fff; }
+    button.secondary {
+      background: #272c3a;
+      color: var(--text);
+    }
+    button.secondary:hover { background: #363d50; }
+    .reset-btn {
+      flex: none;
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      background: #272c3a;
+      color: var(--text);
+      border: 1px solid var(--border);
+    }
+    .reset-btn:hover {
+      background: #38bdf8;
+      color: #09111a;
+    }
+    canvas {
+      width: 100%;
+      height: 220px;
+      background: #07090d;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      display: block;
+      margin-bottom: 10px;
+    }
+    #waveCanvas { cursor: grab; }
+    #waveCanvas:active { cursor: grabbing; }
+    .vis-label {
+      font-size: 0.82rem;
+      color: var(--muted);
+      margin-bottom: 6px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .zoom-bar {
+      display: grid;
+      grid-template-columns: 1fr 1fr 1fr auto;
+      gap: 12px;
+      align-items: center;
+      background: #12151c;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px 12px;
+      margin-bottom: 16px;
+    }
+    .zoom-bar label {
+      font-size: 0.78rem;
+      margin-bottom: 3px;
+    }
+    .top-pred {
+      background: #0f172a;
+      border: 1px solid var(--accent);
+      border-radius: 8px;
+      padding: 12px;
+      text-align: center;
+      margin-bottom: 14px;
+    }
+    .top-pred small { color: var(--muted); display: block; font-size: 0.78rem; }
+    .top-pred strong { font-size: 1.5rem; color: var(--accent); }
+    .bar-item { margin-bottom: 8px; }
+    .bar-header {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.82rem;
+      margin-bottom: 3px;
+    }
+    .bar-bg {
+      background: #0b0d12;
+      height: 10px;
+      border-radius: 5px;
+      overflow: hidden;
+    }
+    .bar-fill {
+      background: var(--green);
+      height: 100%;
+      width: 0%;
+      transition: width 0.25s ease;
+    }
+    .hint {
+      font-size: 0.78rem;
+      color: var(--muted);
+      line-height: 1.4;
+      background: #12151c;
+      padding: 10px;
+      border-radius: 6px;
+      margin-top: 12px;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <h1>Acoustic Sensor Lab: Spoken Digits (0–9)</h1>
+    <span>Frontend DSP Engine &rarr; FastAPI Neural Classifier</span>
+  </header>
+
+  <div class="grid">
+    <!-- 1. Sensor Controls -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>1. Sensor Parameters</h2>
+        <button class="reset-btn" id="resetParamsBtn" title="Reset all sensor & filter parameters">Reset Params</button>
+      </div>
+
+      <div class="control-group">
+        <label>Upload Spoken Digit (.wav / .mp3)</label>
+        <input type="file" id="audioFile" accept="audio/*" />
+      </div>
+
+      <div class="control-group">
+        <label>Sampling Rate (F<sub>s</sub>): <strong id="fsLabel">16000 Hz</strong></label>
+        <input type="range" id="fsSlider" min="2000" max="16000" step="1000" value="16000" />
+      </div>
+
+      <div class="control-group">
+        <label>Analog Front-End Filter:</label>
+        <select id="filterType">
+          <option value="allpass">Bypass (No Filter)</option>
+          <option value="lowpass" selected>Low-Pass Filter</option>
+          <option value="highpass">High-Pass Filter</option>
+          <option value="bandpass">Band-Pass Filter</option>
+        </select>
+      </div>
+
+      <div class="control-group">
+        <label>Cutoff Frequency (f<sub>c</sub>): <strong id="fcLabel">8000 Hz</strong></label>
+        <input type="range" id="fcSlider" min="200" max="8000" step="100" value="8000" />
+      </div>
+
+      <div class="control-group">
+        <label>Filter Resonance (Q): <strong id="qLabel">1.0</strong></label>
+        <input type="range" id="qSlider" min="0.5" max="10" step="0.5" value="1.0" />
+      </div>
+
+      <div class="control-group">
+        <label>STFT FFT Window Size (N):</label>
+        <select id="fftSize">
+          <option value="256">256 samples (High Time Res)</option>
+          <option value="512" selected>512 samples (Balanced)</option>
+          <option value="1024">1024 samples (High Freq Res)</option>
+        </select>
+      </div>
+
+      <div class="btn-row">
+        <button class="secondary" id="playBtn">Play Processed Audio</button>
+        <button id="classifyBtn">Classify Digit</button>
+      </div>
+
+      <div class="hint">
+        <strong>Canvas Controls:</strong> Scroll directly on the waveform to zoom in/out at your cursor (hold <code>Shift</code> to zoom amplitude only). Click and drag to pan, or double-click to reset.
+      </div>
+    </div>
+
+    <!-- 2. Signal Visualizations -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>2. Transduced Electrical Signal &amp; Spectrum</h2>
+      </div>
+
+      <div class="vis-label">
+        <span>Time-Domain Voltage Waveform (Scroll to Zoom &bull; Drag to Pan)</span>
+        <span id="sampleCount">0 samples</span>
+      </div>
+      <canvas id="waveCanvas" width="700" height="220"></canvas>
+
+      <!-- Waveform Zoom & Reset Controls -->
+      <div class="zoom-bar">
+        <div>
+          <label>Time Zoom (X): <strong id="timeZoomLabel">1.0x</strong></label>
+          <input type="range" id="timeZoom" min="1" max="50" step="0.5" value="1" />
+        </div>
+        <div>
+          <label>Voltage Zoom (Y): <strong id="ampZoomLabel">1.0x</strong></label>
+          <input type="range" id="ampZoom" min="0.5" max="15" step="0.25" value="1" />
+        </div>
+        <div>
+          <label>Time Pan: <strong id="timePanLabel">0%</strong></label>
+          <input type="range" id="timePan" min="0" max="100" step="0.5" value="0" />
+        </div>
+        <button class="reset-btn" id="resetZoomBtn" title="Reset Waveform Zoom & Pan">Reset View</button>
+      </div>
+
+      <div class="vis-label">
+        <span>Mel Spectrogram (STFT Power &rarr; Mel Filterbank)</span>
+        <span>0 Hz – 8,000 Hz</span>
+      </div>
+      <canvas id="specCanvas" width="700" height="200"></canvas>
+    </div>
+
+    <!-- 3. Server Inference Results -->
+    <div class="panel">
+      <div class="panel-header">
+        <h2>3. Server Model Predictions</h2>
+      </div>
+      <div class="top-pred">
+        <small>TOP PREDICTED DIGIT</small>
+        <strong id="topResult">—</strong>
+      </div>
+      <div id="barsContainer"></div>
+    </div>
+  </div>
+
+  <script>
+    const TARGET_SR = 16000;
+    const API_URL = "/predict";
+
+    const DEFAULT_PARAMS = {
+      fs: "16000",
+      filterType: "lowpass",
+      fc: "8000",
+      q: "1.0",
+      fftSize: "512"
+    };
+
+    let rawAudioBuffer = null;
+    let processedSignal = null;
+
+    let viewState = {
+      timeZoom: 1.0,
+      ampZoom: 1.0,
+      panX: 0.0,
+      offsetY: 0.0,
+      isDragging: false,
+      lastMouseX: 0,
+      lastMouseY: 0
+    };
+
+    const barsContainer = document.getElementById("barsContainer");
+    for (let i = 0; i <= 9; i++) {
+      barsContainer.innerHTML += `
+        <div class="bar-item">
+          <div class="bar-header"><span>Digit ${i}</span><span>0.0%</span></div>
+          <div class="bar-bg"><div class="bar-fill" style="width:0%"></div></div>
+        </div>`;
+    }
+
+    const fsSlider = document.getElementById("fsSlider");
+    const fcSlider = document.getElementById("fcSlider");
+    const qSlider = document.getElementById("qSlider");
+    const filterType = document.getElementById("filterType");
+    const fftSizeSelect = document.getElementById("fftSize");
+
+    document.getElementById("resetParamsBtn").addEventListener("click", () => {
+      fsSlider.value = DEFAULT_PARAMS.fs;
+      filterType.value = DEFAULT_PARAMS.filterType;
+      fcSlider.value = DEFAULT_PARAMS.fc;
+      qSlider.value = DEFAULT_PARAMS.q;
+      fftSizeSelect.value = DEFAULT_PARAMS.fftSize;
+
+      document.getElementById("fsLabel").textContent = `${DEFAULT_PARAMS.fs} Hz`;
+      document.getElementById("fcLabel").textContent = `${DEFAULT_PARAMS.fc} Hz`;
+      document.getElementById("qLabel").textContent = parseFloat(DEFAULT_PARAMS.q).toFixed(1);
+
+      runDspPipeline();
+    });
+
+    const waveCanvas = document.getElementById("waveCanvas");
+    const timeZoomSlider = document.getElementById("timeZoom");
+    const ampZoomSlider = document.getElementById("ampZoom");
+    const timePanSlider = document.getElementById("timePan");
+    const resetZoomBtn = document.getElementById("resetZoomBtn");
+
+    function syncZoomUI() {
+      timeZoomSlider.value = viewState.timeZoom;
+      ampZoomSlider.value = viewState.ampZoom;
+      timePanSlider.value = (viewState.panX * 100).toFixed(1);
+
+      document.getElementById("timeZoomLabel").textContent = `${viewState.timeZoom.toFixed(1)}x`;
+      document.getElementById("ampZoomLabel").textContent = `${viewState.ampZoom.toFixed(2)}x`;
+      document.getElementById("timePanLabel").textContent = `${Math.round(viewState.panX * 100)}%`;
+
+      if (processedSignal) drawWaveform(processedSignal);
+    }
+
+    function resetWaveformView() {
+      viewState.timeZoom = 1.0;
+      viewState.ampZoom = 1.0;
+      viewState.panX = 0.0;
+      viewState.offsetY = 0.0;
+      syncZoomUI();
+    }
+
+    resetZoomBtn.addEventListener("click", resetWaveformView);
+    waveCanvas.addEventListener("dblclick", resetWaveformView);
+
+    timeZoomSlider.oninput = () => {
+      viewState.timeZoom = parseFloat(timeZoomSlider.value);
+      syncZoomUI();
+    };
+    ampZoomSlider.oninput = () => {
+      viewState.ampZoom = parseFloat(ampZoomSlider.value);
+      syncZoomUI();
+    };
+    timePanSlider.oninput = () => {
+      viewState.panX = parseFloat(timePanSlider.value) / 100;
+      syncZoomUI();
+    };
+
+    waveCanvas.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      if (!processedSignal) return;
+
+      const rect = waveCanvas.getBoundingClientRect();
+      const cursorNormX = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      const zoomFactor = e.deltaY < 0 ? 1.25 : 0.8;
+
+      if (e.shiftKey) {
+        viewState.ampZoom = Math.min(15, Math.max(0.5, viewState.ampZoom * zoomFactor));
+      } else {
+        const prevTimeZoom = viewState.timeZoom;
+        const nextTimeZoom = Math.min(50, Math.max(1, prevTimeZoom * zoomFactor));
+
+        const prevVisibleFrac = 1 / prevTimeZoom;
+        const nextVisibleFrac = 1 / nextTimeZoom;
+        const currentStartFrac = viewState.panX * (1 - prevVisibleFrac);
+        const anchorSignalFrac = currentStartFrac + cursorNormX * prevVisibleFrac;
+
+        const nextStartFrac = anchorSignalFrac - cursorNormX * nextVisibleFrac;
+        const maxStartFrac = Math.max(0.0001, 1 - nextVisibleFrac);
+
+        viewState.timeZoom = nextTimeZoom;
+        viewState.panX = nextTimeZoom <= 1.01 ? 0 : Math.max(0, Math.min(1, nextStartFrac / maxStartFrac));
+        viewState.ampZoom = Math.min(15, Math.max(0.5, viewState.ampZoom * (e.deltaY < 0 ? 1.12 : 0.89)));
+      }
+
+      syncZoomUI();
+    }, { passive: false });
+
+    waveCanvas.addEventListener("mousedown", (e) => {
+      if (!processedSignal) return;
+      viewState.isDragging = true;
+      viewState.lastMouseX = e.clientX;
+      viewState.lastMouseY = e.clientY;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!viewState.isDragging || !processedSignal) return;
+      const rect = waveCanvas.getBoundingClientRect();
+      const dx = e.clientX - viewState.lastMouseX;
+      const dy = e.clientY - viewState.lastMouseY;
+      viewState.lastMouseX = e.clientX;
+      viewState.lastMouseY = e.clientY;
+
+      if (viewState.timeZoom > 1.0) {
+        const visibleFrac = 1 / viewState.timeZoom;
+        const panSensitivity = visibleFrac / (1 - visibleFrac);
+        viewState.panX = Math.max(0, Math.min(1, viewState.panX - (dx / rect.width) * panSensitivity));
+      }
+
+      viewState.offsetY = Math.max(-80, Math.min(80, viewState.offsetY + dy));
+      syncZoomUI();
+    });
+
+    window.addEventListener("mouseup", () => {
+      viewState.isDragging = false;
+    });
+
+    fsSlider.oninput = () => {
+      document.getElementById("fsLabel").textContent = `${fsSlider.value} Hz`;
+      runDspPipeline();
+    };
+    fcSlider.oninput = () => {
+      document.getElementById("fcLabel").textContent = `${fcSlider.value} Hz`;
+      runDspPipeline();
+    };
+    qSlider.oninput = () => {
+      document.getElementById("qLabel").textContent = parseFloat(qSlider.value).toFixed(1);
+      runDspPipeline();
+    };
+    filterType.onchange = runDspPipeline;
+    fftSizeSelect.onchange = runDspPipeline;
+
+    document.getElementById("audioFile").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+
+      const arrayBuf = await file.arrayBuffer();
+      const tempCtx = new AudioContext();
+      const decoded = await tempCtx.decodeAudioData(arrayBuf);
+
+      const duration = Math.min(decoded.duration, 2.0);
+      const offlineCtx = new OfflineAudioContext(1, Math.ceil(duration * TARGET_SR), TARGET_SR);
+      const src = offlineCtx.createBufferSource();
+      src.buffer = decoded;
+      src.connect(offlineCtx.destination);
+      src.start();
+
+      rawAudioBuffer = await offlineCtx.startRendering();
+      resetWaveformView();
+      runDspPipeline();
+    });
+
+    async function runDspPipeline() {
+      if (!rawAudioBuffer) return;
+
+      const offlineCtx = new OfflineAudioContext(1, rawAudioBuffer.length, TARGET_SR);
+      const src = offlineCtx.createBufferSource();
+      src.buffer = rawAudioBuffer;
+
+      const biquad = offlineCtx.createBiquadFilter();
+      biquad.type = filterType.value;
+      biquad.frequency.value = parseFloat(fcSlider.value);
+      biquad.Q.value = parseFloat(qSlider.value);
+
+      src.connect(biquad);
+      biquad.connect(offlineCtx.destination);
+      src.start();
+
+      const filteredBuf = await offlineCtx.startRendering();
+      const filteredData = filteredBuf.getChannelData(0);
+
+      const simFs = parseInt(fsSlider.value, 10);
+      const stride = Math.max(1, Math.round(TARGET_SR / simFs));
+      processedSignal = new Float32Array(filteredData.length);
+
+      for (let i = 0; i < filteredData.length; i += stride) {
+        const heldSample = filteredData[i];
+        for (let j = 0; j < stride && (i + j) < filteredData.length; j++) {
+          processedSignal[i + j] = heldSample;
+        }
+      }
+
+      document.getElementById("sampleCount").textContent =
+        `${Math.floor(processedSignal.length / stride)} active samples @ ${simFs} Hz`;
+
+      drawWaveform(processedSignal);
+      drawMelSpectrogram(processedSignal, parseInt(fftSizeSelect.value, 10));
+    }
+
+    function drawWaveform(signal) {
+      const ctx = waveCanvas.getContext("2d");
+      const w = waveCanvas.width;
+      const h = waveCanvas.height;
+      const mid = h / 2 + viewState.offsetY;
+
+      const { timeZoom, ampZoom, panX } = viewState;
+
+      const visibleSamples = Math.max(24, Math.floor(signal.length / timeZoom));
+      const maxStart = Math.max(0, signal.length - visibleSamples);
+      const startIdx = Math.floor(maxStart * panX);
+      const endIdx = Math.min(signal.length, startIdx + visibleSamples);
+
+      ctx.fillStyle = "#07090d";
+      ctx.fillRect(0, 0, w, h);
+
+      ctx.strokeStyle = "#151a24";
+      ctx.lineWidth = 1;
+      for (let g = 1; g < 4; g++) {
+        const y = (h / 4) * g;
+        ctx.beginPath();
+        ctx.moveTo(0, y);
+        ctx.lineTo(w, y);
+        ctx.stroke();
+      }
+      for (let gx = 1; gx < 8; gx++) {
+        const x = (w / 8) * gx;
+        ctx.beginPath();
+        ctx.moveTo(x, 0);
+        ctx.lineTo(x, h);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = "#2b374d";
+      ctx.beginPath();
+      ctx.moveTo(0, mid);
+      ctx.lineTo(w, mid);
+      ctx.stroke();
+
+      const startMs = ((startIdx / TARGET_SR) * 1000).toFixed(1);
+      const endMs = ((endIdx / TARGET_SR) * 1000).toFixed(1);
+      const maxVoltDisplay = (1.0 / ampZoom).toFixed(2);
+      ctx.fillStyle = "#94a3b8";
+      ctx.font = "11px monospace";
+      ctx.fillText(
+        `Time: ${startMs}ms – ${endMs}ms (${timeZoom.toFixed(1)}x) | Full-Scale: ±${maxVoltDisplay}V (${ampZoom.toFixed(2)}x)`,
+        10,
+        16
+      );
+
+      ctx.strokeStyle = "#38bdf8";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+
+      const samplesPerPixel = visibleSamples / w;
+      const halfHeight = (h / 2) * 0.9;
+
+      if (samplesPerPixel <= 1.5) {
+        for (let i = startIdx; i < endIdx; i++) {
+          const x = ((i - startIdx) / visibleSamples) * w;
+          const y = mid - signal[i] * ampZoom * halfHeight;
+          if (i === startIdx) ctx.moveTo(x, y);
+          else ctx.lineTo(x, y);
+        }
+        ctx.stroke();
+
+        if (samplesPerPixel < 0.35) {
+          ctx.fillStyle = "#7dd3fc";
+          for (let i = startIdx; i < endIdx; i++) {
+            const x = ((i - startIdx) / visibleSamples) * w;
+            const y = mid - signal[i] * ampZoom * halfHeight;
+            ctx.beginPath();
+            ctx.arc(x, y, 2.3, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
+      } else {
+        const step = Math.ceil(samplesPerPixel);
+        for (let x = 0; x < w; x++) {
+          let min = Infinity, max = -Infinity;
+          const base = startIdx + Math.floor(x * samplesPerPixel);
+          for (let j = 0; j < step; j++) {
+            const idx = base + j;
+            if (idx < endIdx) {
+              const v = signal[idx] * ampZoom;
+              if (v < min) min = v;
+              if (v > max) max = v;
+            }
+          }
+          if (min !== Infinity) {
+            ctx.moveTo(x, mid - max * halfHeight);
+            ctx.lineTo(x, mid - min * halfHeight);
+          }
+        }
+        ctx.stroke();
+      }
+    }
+
+    function drawMelSpectrogram(signal, fftSize) {
+      const canvas = document.getElementById("specCanvas");
+      const ctx = canvas.getContext("2d");
+      const w = canvas.width;
+      const h = canvas.height;
+      const numMels = 64;
+      const hopSize = Math.floor(fftSize / 2);
+      const numFrames = Math.max(1, Math.floor((signal.length - fftSize) / hopSize));
+
+      const hann = new Float32Array(fftSize);
+      for (let i = 0; i < fftSize; i++) {
+        hann[i] = 0.5 * (1 - Math.cos((2 * Math.PI * i) / (fftSize - 1)));
+      }
+
+      const hzToMel = (hz) => 2595 * Math.log10(1 + hz / 700);
+      const melToHz = (mel) => 700 * (Math.pow(10, mel / 2595) - 1);
+      const maxMel = hzToMel(TARGET_SR / 2);
+      const melBins = new Int32Array(numMels + 2);
+      for (let m = 0; m < numMels + 2; m++) {
+        const hz = melToHz((m / (numMels + 1)) * maxMel);
+        melBins[m] = Math.min(fftSize / 2 - 1, Math.floor(((fftSize + 1) * hz) / TARGET_SR));
+      }
+
+      const specMatrix = [];
+      for (let f = 0; f < numFrames; f++) {
+        const offset = f * hopSize;
+        const re = new Float32Array(fftSize);
+        const im = new Float32Array(fftSize);
+
+        for (let i = 0; i < fftSize; i++) {
+          re[i] = (signal[offset + i] || 0) * hann[i];
+        }
+
+        fftRadix2(re, im);
+
+        const mag = new Float32Array(fftSize / 2);
+        for (let k = 0; k < fftSize / 2; k++) {
+          mag[k] = re[k] * re[k] + im[k] * im[k];
+        }
+
+        const melFrame = new Float32Array(numMels);
+        for (let m = 0; m < numMels; m++) {
+          let sum = 0;
+          const start = melBins[m];
+          const end = Math.max(start + 1, melBins[m + 2]);
+          for (let k = start; k < end; k++) sum += mag[k];
+          const db = 10 * Math.log10(sum + 1e-10);
+          melFrame[m] = Math.max(0, Math.min(1, (db + 60) / 75));
+        }
+        specMatrix.push(melFrame);
+      }
+
+      const imgData = ctx.createImageData(w, h);
+      for (let x = 0; x < w; x++) {
+        const frameIdx = Math.min(numFrames - 1, Math.floor((x / w) * numFrames));
+        const frame = specMatrix[frameIdx];
+        for (let y = 0; y < h; y++) {
+          const melIdx = Math.min(numMels - 1, Math.floor(((h - 1 - y) / h) * numMels));
+          const val = frame[melIdx];
+          const [r, g, b] = magmaColorMap(val);
+          const pIdx = (y * w + x) * 4;
+          imgData.data[pIdx] = r;
+          imgData.data[pIdx + 1] = g;
+          imgData.data[pIdx + 2] = b;
+          imgData.data[pIdx + 3] = 255;
+        }
+      }
+      ctx.putImageData(imgData, 0, 0);
+    }
+
+    function fftRadix2(re, im) {
+      const n = re.length;
+      for (let i = 1, j = 0; i < n; i++) {
+        let bit = n >> 1;
+        for (; j & bit; bit >>= 1) j ^= bit;
+        j ^= bit;
+        if (i < j) {
+          [re[i], re[j]] = [re[j], re[i]];
+          [im[i], im[j]] = [im[j], im[i]];
+        }
+      }
+      for (let len = 2; len <= n; len <<= 1) {
+        const ang = (-2 * Math.PI) / len;
+        const wLenRe = Math.cos(ang);
+        const wLenIm = Math.sin(ang);
+        for (let i = 0; i < n; i += len) {
+          let wRe = 1, wIm = 0;
+          for (let j = 0; j < len / 2; j++) {
+            const uRe = re[i + j], uIm = im[i + j];
+            const vRe = re[i + j + len / 2] * wRe - im[i + j + len / 2] * wIm;
+            const vIm = re[i + j + len / 2] * wIm + im[i + j + len / 2] * wRe;
+            re[i + j] = uRe + vRe;
+            im[i + j] = uIm + vIm;
+            re[i + j + len / 2] = uRe - vRe;
+            im[i + j + len / 2] = uIm - vIm;
+            const nextWRe = wRe * wLenRe - wIm * wLenIm;
+            wIm = wRe * wLenIm + wIm * wLenRe;
+            wRe = nextWRe;
+          }
+        }
+      }
+    }
+
+    function magmaColorMap(v) {
+      const r = Math.min(255, Math.floor(255 * Math.pow(v, 0.7)));
+      const g = Math.min(255, Math.floor(255 * Math.pow(v, 1.8)));
+      const b = Math.min(255, Math.floor(255 * Math.sin(v * Math.PI * 0.85)));
+      return [r, g, b];
+    }
+
+    document.getElementById("playBtn").addEventListener("click", () => {
+      if (!processedSignal) return alert("Upload an audio file first.");
+      const playCtx = new AudioContext({ sampleRate: TARGET_SR });
+      const buf = playCtx.createBuffer(1, processedSignal.length, TARGET_SR);
+      buf.copyToChannel(processedSignal, 0);
+      const src = playCtx.createBufferSource();
+      src.buffer = buf;
+      src.connect(playCtx.destination);
+      src.start();
+    });
+
+    document.getElementById("classifyBtn").addEventListener("click", async () => {
+      if (!processedSignal) return alert("Upload an audio file first.");
+
+      const topEl = document.getElementById("topResult");
+      topEl.textContent = "Analyzing...";
+
+      try {
+        const res = await fetch(API_URL, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ pcm_16khz: Array.from(processedSignal) })
+        });
+
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.detail || "Server error");
+
+        topEl.textContent = data.top_prediction;
+        barsContainer.innerHTML = data.predictions.map(p => `
+          <div class="bar-item">
+            <div class="bar-header">
+              <span>${p.label}</span>
+              <span><strong>${p.confidence}%</strong></span>
+            </div>
+            <div class="bar-bg">
+              <div class="bar-fill" style="width: ${p.confidence}%"></div>
+            </div>
+          </div>
+        `).join("");
+      } catch (err) {
+        topEl.textContent = "Server Error";
+        alert(`Could not reach FastAPI server: ${err.message}`);
+      }
+    });
+  </script>
+</body>
+</html>
