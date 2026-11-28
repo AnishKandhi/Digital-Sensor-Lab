@@ -748,12 +748,12 @@
       topEl.textContent = "Analyzing...";
 
       try {
+        const trimmed = Array.from(processedSignal.slice(0, 20800), v => Math.round(v * 10000) / 10000);
         const res = await fetch(API_URL, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ pcm_16khz: Array.from(processedSignal) })
+          body: JSON.stringify({ pcm_16khz: trimmed })
         });
-
         const data = await res.json();
         if (!res.ok) throw new Error(data.detail || "Server error");
 

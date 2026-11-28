@@ -17,15 +17,47 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Load lightweight quantized ONNX model (~87 MB)
+# Load labels
 with open("ast_onnx_model/config.json", "r") as f:
     config = json.load(f)
 ID2LABEL = {int(k): v for k, v in config["id2label"].items()}
 
+# Tune ONNX Runtime for Render's single-core free tier (avoids thread contention delay)
+sess_options = ort.SessionOptions()
+sess_options.intra_op_num_threads = 1
+sess_options.inter_op_num_threads = 1
+sess_options.graph_optimization_level = ort.GraphOptimizationLevel.ORT_ENABLE_ALL
+
 session = ort.InferenceSession(
     "ast_onnx_model/model_quantized.onnx",
+    sess_options=sess_options,
     providers=["CPUExecutionProvider"]
 )
+
+# Precompute DSP constants once at startup instead of on every click
+SR = 16000
+N_FFT = 400
+HOP_LENGTH = 160
+NUM_MEL_BINS = 128
+MAX_LENGTH = 128
+HANN_WINDOW = np.hanning(N_FFT).astype(np.float32)
+
+def _build_mel_filterbank() -> np.ndarray:
+    hz_to_mel = lambda hz: 2595.0 * np.log10(1.0 + hz / 700.0)
+    mel_to_hz = lambda mel: 700.0 * (10.0 ** (mel / 2595.0) - 1.0)
+    mel_points = np.linspace(hz_to_mel(20), hz_to_mel(SR / 2), NUM_MEL_BINS + 2)
+    bin_points = np.floor((512 + 1) * mel_to_hz(mel_points) / SR).astype(int)
+
+    fbank = np.zeros((NUM_MEL_BINS, 257), dtype=np.float32)
+    for m in range(1, NUM_MEL_BINS + 1):
+        left, center, right = bin_points[m - 1], bin_points[m], bin_points[m + 1]
+        for k in range(left, center):
+            fbank[m - 1, k] = (k - left) / max(1, (center - left))
+        for k in range(center, right):
+            fbank[m - 1, k] = (right - k) / max(1, (right - center))
+    return fbank.T  # Pre-transposed (257, 128) for fast matrix multiplication
+
+FBANK_T = _build_mel_filterbank()
 
 DIGITS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"]
 DIGIT_DISPLAY = {
@@ -35,54 +67,33 @@ DIGIT_DISPLAY = {
     "nine": "9 (Nine)"
 }
 
-def extract_ast_features(waveform: np.ndarray, sr: int = 16000) -> np.ndarray:
-    # Match the exact [1, 128, 128] input tensor shape expected by the ONNX graph
-    n_fft, hop_length, num_mel_bins, max_length = 400, 160, 128, 128
+def extract_ast_features(waveform: np.ndarray) -> np.ndarray:
+    # Only keep the first 1.3s (20,800 samples) needed for 128 frames
+    waveform = waveform[:20800]
     waveform = waveform - np.mean(waveform)
-
-    # Pre-emphasis
     waveform = np.append(waveform[0], waveform[1:] - 0.97 * waveform[:-1])
 
-    # Frame & Hanning window
-    pad_len = max(0, n_fft - len(waveform))
+    pad_len = max(0, N_FFT - len(waveform))
     if pad_len > 0:
         waveform = np.pad(waveform, (0, pad_len))
-    num_frames = 1 + (len(waveform) - n_fft) // hop_length
+
+    num_frames = 1 + (len(waveform) - N_FFT) // HOP_LENGTH
     frames = np.lib.stride_tricks.as_strided(
         waveform,
-        shape=(num_frames, n_fft),
-        strides=(waveform.strides[0] * hop_length, waveform.strides[0])
+        shape=(num_frames, N_FFT),
+        strides=(waveform.strides[0] * HOP_LENGTH, waveform.strides[0])
     ).copy()
-    frames *= np.hanning(n_fft)
+    frames *= HANN_WINDOW
 
-    # Power spectrum (512-point FFT)
     mag_spec = np.abs(np.fft.rfft(frames, n=512)) ** 2
+    mel_spec = np.log(np.dot(mag_spec, FBANK_T) + 1e-6)
 
-    # Mel filterbank (128 bins, 20 Hz to 8000 Hz)
-    hz_to_mel = lambda hz: 2595.0 * np.log10(1.0 + hz / 700.0)
-    mel_to_hz = lambda mel: 700.0 * (10.0 ** (mel / 2595.0) - 1.0)
-    mel_points = np.linspace(hz_to_mel(20), hz_to_mel(sr / 2), num_mel_bins + 2)
-    bin_points = np.floor((512 + 1) * mel_to_hz(mel_points) / sr).astype(int)
-
-    fbank = np.zeros((num_mel_bins, 257), dtype=np.float32)
-    for m in range(1, num_mel_bins + 1):
-        left, center, right = bin_points[m - 1], bin_points[m], bin_points[m + 1]
-        for k in range(left, center):
-            fbank[m - 1, k] = (k - left) / max(1, (center - left))
-        for k in range(center, right):
-            fbank[m - 1, k] = (right - k) / max(1, (right - center))
-
-    mel_spec = np.log(np.dot(mag_spec, fbank.T) + 1e-6)
-
-    # Pad/truncate time dimension to 128 frames and normalize
-    if mel_spec.shape[0] < max_length:
-        mel_spec = np.pad(mel_spec, ((0, max_length - mel_spec.shape[0]), (0, 0)))
+    if mel_spec.shape[0] < MAX_LENGTH:
+        mel_spec = np.pad(mel_spec, ((0, MAX_LENGTH - mel_spec.shape[0]), (0, 0)))
     else:
-        mel_spec = mel_spec[:max_length, :]
+        mel_spec = mel_spec[:MAX_LENGTH, :]
 
     mel_spec = (mel_spec - (-4.2677393)) / (4.5689974 * 2.0)
-
-    # Shape: [1, 128, 128]
     return mel_spec[np.newaxis, :, :].astype(np.float32)
 
 class AudioPayload(BaseModel):
@@ -106,7 +117,6 @@ async def predict_digit(payload: AudioPayload):
         input_values = extract_ast_features(audio_array)
         logits = session.run(None, {"input_values": input_values})[0][0]
 
-        # Softmax over all 35 Speech Commands classes
         exp_logits = np.exp(logits - np.max(logits))
         probs = exp_logits / np.sum(exp_logits)
 
