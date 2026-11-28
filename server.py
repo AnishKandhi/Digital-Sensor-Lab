@@ -36,8 +36,8 @@ DIGIT_DISPLAY = {
 }
 
 def extract_ast_features(waveform: np.ndarray, sr: int = 16000) -> np.ndarray:
-    # Pad or trim to 1024 frames (10.24s) expected by AST
-    n_fft, hop_length, num_mel_bins, max_length = 400, 160, 128, 1024
+    # Match the exact [1, 128, 128] input tensor shape expected by the ONNX graph
+    n_fft, hop_length, num_mel_bins, max_length = 400, 160, 128, 128
     waveform = waveform - np.mean(waveform)
 
     # Pre-emphasis
@@ -74,7 +74,7 @@ def extract_ast_features(waveform: np.ndarray, sr: int = 16000) -> np.ndarray:
 
     mel_spec = np.log(np.dot(mag_spec, fbank.T) + 1e-6)
 
-    # Pad/truncate time dimension to 1024 and normalize with AST SpeechCommands stats
+    # Pad/truncate time dimension to 128 frames and normalize
     if mel_spec.shape[0] < max_length:
         mel_spec = np.pad(mel_spec, ((0, max_length - mel_spec.shape[0]), (0, 0)))
     else:
@@ -82,8 +82,8 @@ def extract_ast_features(waveform: np.ndarray, sr: int = 16000) -> np.ndarray:
 
     mel_spec = (mel_spec - (-4.2677393)) / (4.5689974 * 2.0)
 
-    # Transpose from (1024, 128) to (128, 1024) -> [1, 128, 1024]
-    return mel_spec.T[np.newaxis, :, :].astype(np.float32)
+    # Shape: [1, 128, 128]
+    return mel_spec[np.newaxis, :, :].astype(np.float32)
 
 class AudioPayload(BaseModel):
     pcm_16khz: List[float]
