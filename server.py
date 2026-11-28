@@ -99,11 +99,11 @@ def extract_ast_features(waveform: np.ndarray) -> np.ndarray:
 class AudioPayload(BaseModel):
     pcm_16khz: List[float]
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 async def serve_frontend():
     return FileResponse("index.html")
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 async def health_check():
     return {"status": "ok", "runtime": "onnxruntime-int8"}
 
